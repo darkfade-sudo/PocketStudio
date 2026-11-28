@@ -1,0 +1,1870 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Studio</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace; }
+body { background: #0b0b14; color: #e0e0ff; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+header { background: #131326; border-bottom: 2px solid #3b3086; display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; height: 60px; }
+h1 { font-size: 20px; color: #ff007f; letter-spacing: 2px; text-shadow: 0 0 8px rgba(255,0,127,0.6); }
+nav { display: flex; gap: 8px; }
+.tab-btn { background: #1b1b3a; border: 1px solid #4a3fc0; color: #a0a0ff; padding: 8px 16px; cursor: pointer; border-radius: 4px; font-weight: bold; transition: 0.2s; }
+.tab-btn:hover { background: #28285c; color: #fff; }
+.tab-btn.active { background: #4a3fc0; color: #fff; box-shadow: 0 0 10px rgba(74,63,192,0.8); }
+main { flex: 1; position: relative; overflow: hidden; }
+.module { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; padding: 20px; overflow-y: auto; background: #0b0b14; }
+.module.active { display: block; }
+button, select, input { background: #1b1b3a; border: 1px solid #4a3fc0; color: #fff; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-family: monospace; }
+button:hover { background: #28285c; }
+input[type="text"], input[type="number"], textarea { background: #121224; border: 1px solid #3b3086; color: #fff; padding: 6px; border-radius: 4px; font-family: monospace; }
+textarea { resize: vertical; }
+.toast-container { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 9999; }
+.toast { background: #1b1b3a; border: 1px solid #ff007f; color: #fff; padding: 10px 20px; border-radius: 4px; box-shadow: 0 0 10px rgba(255,0,127,0.5); animation: fadein 0.3s, fadeout 0.3s 2.7s; }
+@keyframes fadein { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeout { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(20px); } }
+.modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 8888; }
+.modal { background: #131326; border: 2px solid #ff007f; padding: 20px; border-radius: 8px; width: 400px; max-width: 90%; box-shadow: 0 0 20px rgba(255,0,127,0.4); }
+.modal h2 { margin-bottom: 15px; color: #ff007f; font-size: 18px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.flex-row { display: flex; gap: 10px; align-items: center; }
+.flex-col { display: flex; flex-direction: column; gap: 10px; }
+.panel { background: #131326; border: 1px solid #3b3086; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+.card { background: #131326; border: 1px solid #3b3086; padding: 15px; border-radius: 6px; display: flex; flex-direction: column; gap: 10px; width: 220px; transition: 0.2s; }
+.card:hover { border-color: #ff007f; box-shadow: 0 0 10px rgba(255,0,127,0.3); }
+.grid-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 15px; }
+canvas { background: #000; border: 1px solid #3b3086; image-rendering: pixelated; display: block; }
+</style>
+</head>
+<body>
+<header>
+<h1>POCKET STUDIO</h1>
+<nav id="main-nav">
+<button class="tab-btn active" data-target="home">Home</button>
+<button class="tab-btn" data-target="pixel">Pixel Art</button>
+<button class="tab-btn" data-target="music">Music</button>
+<button class="tab-btn" data-target="code">Tiny Lang</button>
+<button class="tab-btn" data-target="arcade">Arcade</button>
+<button class="tab-btn" data-target="gallery">Gallery</button>
+</nav>
+</header>
+<main>
+<div id="home" class="module active"></div>
+<div id="pixel" class="module"></div>
+<div id="music" class="module"></div>
+<div id="code" class="module"></div>
+<div id="arcade" class="module"></div>
+<div id="gallery" class="module"></div>
+</main>
+<div class="toast-container" id="toast-container"></div>
+<div id="modal-root"></div>
+<script>
+var dbName = "PocketStudioDB";
+function dbSave(moduleName, projectName, data) {
+var all = dbLoadAll();
+if (!all[moduleName]) {
+all[moduleName] = {};
+}
+all[moduleName][projectName] = { data: data, updatedAt: Date.now() };
+localStorage.setItem(dbName, JSON.stringify(all));
+showToast("Saved project: " + projectName);
+}
+function dbLoad(moduleName, projectName) {
+var all = dbLoadAll();
+if (all[moduleName] && all[moduleName][projectName]) {
+return all[moduleName][projectName].data;
+}
+return null;
+}
+function dbList(moduleName) {
+var all = dbLoadAll();
+if (!all[moduleName]) {
+return [];
+}
+return Object.keys(all[moduleName]);
+}
+function dbDelete(moduleName, projectName) {
+var all = dbLoadAll();
+if (all[moduleName] && all[moduleName][projectName]) {
+delete all[moduleName][projectName];
+localStorage.setItem(dbName, JSON.stringify(all));
+showToast("Deleted project: " + projectName);
+}
+}
+function dbLoadAll() {
+var raw = localStorage.getItem(dbName);
+if (!raw) {
+return {};
+}
+try {
+return JSON.parse(raw);
+} catch (e) {
+return {};
+}
+}
+function dbExport() {
+var raw = localStorage.getItem(dbName) || "{}";
+var blob = new Blob([raw], { type: "application/json" });
+var url = URL.createObjectURL(blob);
+var a = document.createElement("a");
+a.href = url;
+a.download = "pocket_studio_backup.json";
+a.click();
+URL.revokeObjectURL(url);
+showToast("Backup exported successfully");
+}
+function dbImport(jsonString) {
+try {
+var parsed = JSON.parse(jsonString);
+localStorage.setItem(dbName, JSON.stringify(parsed));
+showToast("Backup imported successfully");
+initApp();
+} catch (e) {
+showToast("Invalid backup file");
+}
+}
+function dbReset() {
+localStorage.removeItem(dbName);
+showToast("Reset all data");
+initApp();
+}
+function showToast(message) {
+var container = document.getElementById("toast-container");
+var t = document.createElement("div");
+t.className = "toast";
+t.textContent = message;
+container.appendChild(t);
+setTimeout(function() {
+t.remove();
+}, 3000);
+}
+function showModal(title, contentEl, onConfirm) {
+var root = document.getElementById("modal-root");
+root.innerHTML = "";
+var overlay = document.createElement("div");
+overlay.className = "modal-overlay";
+var modal = document.createElement("div");
+modal.className = "modal";
+var h2 = document.createElement("h2");
+h2.textContent = title;
+modal.appendChild(h2);
+modal.appendChild(contentEl);
+var actions = document.createElement("div");
+actions.className = "modal-actions";
+var cancelBtn = document.createElement("button");
+cancelBtn.textContent = "Cancel";
+cancelBtn.onclick = function() {
+root.innerHTML = "";
+};
+actions.appendChild(cancelBtn);
+if (onConfirm) {
+var okBtn = document.createElement("button");
+okBtn.textContent = "Confirm";
+okBtn.onclick = function() {
+onConfirm();
+root.innerHTML = "";
+};
+actions.appendChild(okBtn);
+}
+modal.appendChild(actions);
+overlay.appendChild(modal);
+root.appendChild(overlay);
+}
+function showConfirm(title, message, onYes) {
+var div = document.createElement("div");
+div.textContent = message;
+showModal(title, div, onYes);
+}
+var shortcuts = {};
+function registerShortcut(key, callback) {
+shortcuts[key.toLowerCase()] = callback;
+}
+window.addEventListener("keydown", function(e) {
+if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") {
+return;
+}
+var key = e.key.toLowerCase();
+if (shortcuts[key]) {
+shortcuts[key](e);
+}
+});
+var pixelState = {
+width: 16,
+height: 16,
+zoom: 20,
+currentTool: "pencil",
+currentColor: "#ff007f",
+currentLayer: 0,
+currentFrame: 0,
+isPlaying: false,
+playInterval: null,
+fps: 6,
+showGrid: true,
+history: [],
+historyIndex: -1,
+frames: [createEmptyFrame(16, 16)],
+palette: [
+"#000000", "#1d2b53", "#7e2553", "#008751",
+"#ab5236", "#5f574f", "#c2c3c7", "#fff1e8",
+"#ff004d", "#ffa300", "#ffec27", "#00e436",
+"#29adff", "#83769c", "#ff77a8", "#ffccaa"
+]
+};
+function createEmptyFrame(w, h) {
+var f = [];
+for (var y = 0; y < h; y++) {
+var row = [];
+for (var x = 0; x < w; x++) {
+row.push("#00000000");
+}
+f.push(row);
+}
+return f;
+}
+function initPixelEditor() {
+var container = document.getElementById("pixel");
+container.innerHTML = "";
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var topRow = document.createElement("div");
+topRow.className = "flex-row";
+var nameInput = document.createElement("input");
+nameInput.type = "text";
+nameInput.id = "pixel-name";
+nameInput.value = "my_art";
+var sizeSelect = document.createElement("select");
+sizeSelect.id = "pixel-size";
+[16, 32, 64].forEach(function(s) {
+var opt = document.createElement("option");
+opt.value = s;
+opt.textContent = s + "x" + s;
+if (s === pixelState.width) {
+opt.selected = true;
+}
+sizeSelect.appendChild(opt);
+});
+sizeSelect.onchange = function(e) {
+var val = parseInt(e.target.value, 10);
+pixelState.width = val;
+pixelState.height = val;
+pixelState.frames = [createEmptyFrame(val, val)];
+pixelState.currentFrame = 0;
+pixelState.history = [];
+pixelState.historyIndex = -1;
+pushPixelHistory();
+renderPixelEditor();
+};
+var saveBtn = document.createElement("button");
+saveBtn.textContent = "Save";
+saveBtn.onclick = function() {
+dbSave("pixel", nameInput.value || "unnamed", {
+width: pixelState.width,
+height: pixelState.height,
+frames: pixelState.frames,
+palette: pixelState.palette
+});
+};
+var loadBtn = document.createElement("button");
+loadBtn.textContent = "Load";
+loadBtn.onclick = function() {
+var list = dbList("pixel");
+if (list.length === 0) {
+showToast("No saved pixel art");
+return;
+}
+var sel = document.createElement("select");
+list.forEach(function(item) {
+var o = document.createElement("option");
+o.value = item;
+o.textContent = item;
+sel.appendChild(o);
+});
+showModal("Load Pixel Art", sel, function() {
+var proj = dbLoad("pixel", sel.value);
+if (proj) {
+pixelState.width = proj.width;
+pixelState.height = proj.height;
+pixelState.frames = proj.frames;
+pixelState.palette = proj.palette || pixelState.palette;
+nameInput.value = sel.value;
+pixelState.currentFrame = 0;
+pixelState.history = [];
+pixelState.historyIndex = -1;
+pushPixelHistory();
+renderPixelEditor();
+showToast("Loaded " + sel.value);
+}
+});
+};
+var exportBtn = document.createElement("button");
+exportBtn.textContent = "Export PNG";
+exportBtn.onclick = function() {
+exportPixelPNG();
+};
+var spriteBtn = document.createElement("button");
+spriteBtn.textContent = "Spritesheet";
+spriteBtn.onclick = function() {
+exportPixelSpritesheet();
+};
+topRow.appendChild(nameInput);
+topRow.appendChild(sizeSelect);
+topRow.appendChild(saveBtn);
+topRow.appendChild(loadBtn);
+topRow.appendChild(exportBtn);
+topRow.appendChild(spriteBtn);
+panel.appendChild(topRow);
+var toolRow = document.createElement("div");
+toolRow.className = "flex-row";
+["pencil", "eraser", "fill", "line", "rect", "picker"].forEach(function(t) {
+var b = document.createElement("button");
+b.textContent = t;
+b.id = "tool-" + t;
+b.onclick = function() {
+pixelState.currentTool = t;
+updatePixelToolUI();
+};
+toolRow.appendChild(b);
+});
+var undoBtn = document.createElement("button");
+undoBtn.textContent = "Undo";
+undoBtn.onclick = pixelUndo;
+var redoBtn = document.createElement("button");
+redoBtn.textContent = "Redo";
+redoBtn.onclick = pixelRedo;
+var gridToggle = document.createElement("button");
+gridToggle.textContent = "Grid";
+gridToggle.onclick = function() {
+pixelState.showGrid = !pixelState.showGrid;
+renderPixelCanvas();
+};
+toolRow.appendChild(undoBtn);
+toolRow.appendChild(redoBtn);
+toolRow.appendChild(gridToggle);
+panel.appendChild(toolRow);
+var paletteRow = document.createElement("div");
+paletteRow.className = "flex-row";
+paletteRow.id = "pixel-palette";
+pixelState.palette.forEach(function(colorHex) {
+var swatch = document.createElement("div");
+swatch.style.width = "24px";
+swatch.style.height = "24px";
+swatch.style.background = colorHex;
+swatch.style.border = "2px solid #fff";
+swatch.style.cursor = "pointer";
+swatch.onclick = function() {
+pixelState.currentColor = colorHex;
+updatePixelToolUI();
+};
+paletteRow.appendChild(swatch);
+});
+var customPicker = document.createElement("input");
+customPicker.type = "color";
+customPicker.value = pixelState.currentColor;
+customPicker.onchange = function(e) {
+pixelState.currentColor = e.target.value;
+if (pixelState.palette.indexOf(e.target.value) === -1) {
+pixelState.palette.push(e.target.value);
+renderPixelEditor();
+}
+};
+paletteRow.appendChild(customPicker);
+panel.appendChild(paletteRow);
+var workspace = document.createElement("div");
+workspace.className = "flex-row";
+workspace.style.alignItems = "flex-start";
+var canvasWrap = document.createElement("div");
+var canvas = document.createElement("canvas");
+canvas.id = "pixel-canvas";
+canvasWrap.appendChild(canvas);
+workspace.appendChild(canvasWrap);
+var animPanel = document.createElement("div");
+animPanel.className = "panel flex-col";
+var animTitle = document.createElement("h3");
+animTitle.textContent = "Animation Frames";
+animPanel.appendChild(animTitle);
+var frameList = document.createElement("div");
+frameList.className = "flex-col";
+frameList.id = "pixel-frames-list";
+animPanel.appendChild(frameList);
+var animBtns = document.createElement("div");
+animBtns.className = "flex-row";
+var addFrameBtn = document.createElement("button");
+addFrameBtn.textContent = "+ Frame";
+addFrameBtn.onclick = function() {
+pixelState.frames.push(createEmptyFrame(pixelState.width, pixelState.height));
+pixelState.currentFrame = pixelState.frames.length - 1;
+pushPixelHistory();
+renderPixelEditor();
+};
+var playBtn = document.createElement("button");
+playBtn.textContent = "Play";
+playBtn.onclick = togglePixelPlay;
+animBtns.appendChild(addFrameBtn);
+animBtns.appendChild(playBtn);
+animPanel.appendChild(animBtns);
+workspace.appendChild(animPanel);
+panel.appendChild(workspace);
+container.appendChild(panel);
+pushPixelHistory();
+setupPixelInteraction();
+renderPixelEditor();
+}
+function updatePixelToolUI() {
+["pencil", "eraser", "fill", "line", "rect", "picker"].forEach(function(t) {
+var el = document.getElementById("tool-" + t);
+if (el) {
+if (pixelState.currentTool === t) {
+el.style.borderColor = "#ff007f";
+} else {
+el.style.borderColor = "#4a3fc0";
+}
+}
+});
+}
+function pushPixelHistory() {
+var clone = JSON.parse(JSON.stringify(pixelState.frames));
+pixelState.history = pixelState.history.slice(0, pixelState.historyIndex + 1);
+pixelState.history.push(clone);
+pixelState.historyIndex++;
+if (pixelState.history.length > 30) {
+pixelState.history.shift();
+pixelState.historyIndex--;
+}
+}
+function pixelUndo() {
+if (pixelState.historyIndex > 0) {
+pixelState.historyIndex--;
+pixelState.frames = JSON.parse(JSON.stringify(pixelState.history[pixelState.historyIndex]));
+renderPixelCanvas();
+renderPixelFramesList();
+}
+}
+function pixelRedo() {
+if (pixelState.historyIndex < pixelState.history.length - 1) {
+pixelState.historyIndex++;
+pixelState.frames = JSON.parse(JSON.stringify(pixelState.history[pixelState.historyIndex]));
+renderPixelCanvas();
+renderPixelFramesList();
+}
+}
+function setupPixelInteraction() {
+var canvas = document.getElementById("pixel-canvas");
+var isDrawing = false;
+var startX = 0;
+var startY = 0;
+canvas.onmousedown = function(e) {
+var rect = canvas.getBoundingClientRect();
+var x = Math.floor((e.clientX - rect.left) / pixelState.zoom);
+var y = Math.floor((e.clientY - rect.top) / pixelState.zoom);
+if (x >= 0 && x < pixelState.width && y >= 0 && y < pixelState.height) {
+isDrawing = true;
+startX = x;
+startY = y;
+applyPixelTool(x, y, true);
+}
+};
+canvas.onmousemove = function(e) {
+if (!isDrawing) {
+return;
+}
+var rect = canvas.getBoundingClientRect();
+var x = Math.floor((e.clientX - rect.left) / pixelState.zoom);
+var y = Math.floor((e.clientY - rect.top) / pixelState.zoom);
+if (x >= 0 && x < pixelState.width && y >= 0 && y < pixelState.height) {
+applyPixelTool(x, y, false);
+}
+};
+window.onmouseup = function() {
+if (isDrawing) {
+isDrawing = false;
+pushPixelHistory();
+}
+};
+}
+function applyPixelTool(x, y, isFirst) {
+var frame = pixelState.frames[pixelState.currentFrame];
+if (pixelState.currentTool === "pencil") {
+frame[y][x] = pixelState.currentColor;
+renderPixelCanvas();
+} else if (pixelState.currentTool === "eraser") {
+frame[y][x] = "#00000000";
+renderPixelCanvas();
+} else if (pixelState.currentTool === "fill" && isFirst) {
+floodFill(frame, x, y, frame[y][x], pixelState.currentColor);
+renderPixelCanvas();
+} else if (pixelState.currentTool === "picker") {
+var col = frame[y][x];
+if (col !== "#00000000") {
+pixelState.currentColor = col;
+updatePixelToolUI();
+}
+}
+}
+function floodFill(frame, x, y, targetCol, replacementCol) {
+if (targetCol === replacementCol) {
+return;
+}
+if (x < 0 || x >= pixelState.width || y < 0 || y >= pixelState.height) {
+return;
+}
+if (frame[y][x] !== targetCol) {
+return;
+}
+frame[y][x] = replacementCol;
+floodFill(frame, x + 1, y, targetCol, replacementCol);
+floodFill(frame, x - 1, y, targetCol, replacementCol);
+floodFill(frame, x, y + 1, targetCol, replacementCol);
+floodFill(frame, x, y - 1, targetCol, replacementCol);
+}
+function renderPixelEditor() {
+updatePixelToolUI();
+renderPixelCanvas();
+renderPixelFramesList();
+}
+function renderPixelCanvas() {
+var canvas = document.getElementById("pixel-canvas");
+canvas.width = pixelState.width * pixelState.zoom;
+canvas.height = pixelState.height * pixelState.zoom;
+var ctx = canvas.getContext("2d");
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+if (pixelState.currentFrame > 0) {
+var prevFrame = pixelState.frames[pixelState.currentFrame - 1];
+for (var py = 0; py < pixelState.height; py++) {
+for (var px = 0; px < pixelState.width; px++) {
+var c = prevFrame[py][px];
+if (c !== "#00000000") {
+ctx.fillStyle = c;
+ctx.globalAlpha = 0.3;
+ctx.fillRect(px * pixelState.zoom, py * pixelState.zoom, pixelState.zoom, pixelState.zoom);
+}
+}
+}
+ctx.globalAlpha = 1.0;
+}
+var frame = pixelState.frames[pixelState.currentFrame];
+for (var y = 0; y < pixelState.height; y++) {
+for (var x = 0; x < pixelState.width; x++) {
+var col = frame[y][x];
+if (col !== "#00000000") {
+ctx.fillStyle = col;
+ctx.fillRect(x * pixelState.zoom, y * pixelState.zoom, pixelState.zoom, pixelState.zoom);
+}
+}
+}
+if (pixelState.showGrid) {
+ctx.strokeStyle = "rgba(255,255,255,0.05)";
+ctx.lineWidth = 1;
+for (var i = 0; i <= pixelState.width; i++) {
+ctx.beginPath();
+ctx.moveTo(i * pixelState.zoom, 0);
+ctx.lineTo(i * pixelState.zoom, pixelState.height * pixelState.zoom);
+ctx.stroke();
+}
+for (var j = 0; j <= pixelState.height; j++) {
+ctx.beginPath();
+ctx.moveTo(0, j * pixelState.zoom);
+ctx.lineTo(pixelState.width * pixelState.zoom, j * pixelState.zoom);
+ctx.stroke();
+}
+}
+}
+function renderPixelFramesList() {
+var list = document.getElementById("pixel-frames-list");
+list.innerHTML = "";
+pixelState.frames.forEach(function(f, idx) {
+var row = document.createElement("div");
+row.className = "flex-row";
+var btn = document.createElement("button");
+btn.textContent = "Frame " + (idx + 1);
+if (idx === pixelState.currentFrame) {
+btn.style.borderColor = "#ff007f";
+}
+btn.onclick = function() {
+pixelState.currentFrame = idx;
+renderPixelEditor();
+};
+row.appendChild(btn);
+if (pixelState.frames.length > 1) {
+var del = document.createElement("button");
+del.textContent = "X";
+del.onclick = function() {
+pixelState.frames.splice(idx, 1);
+if (pixelState.currentFrame >= pixelState.frames.length) {
+pixelState.currentFrame = pixelState.frames.length - 1;
+}
+pushPixelHistory();
+renderPixelEditor();
+};
+row.appendChild(del);
+}
+list.appendChild(row);
+});
+}
+function togglePixelPlay() {
+var btn = event.target;
+if (pixelState.isPlaying) {
+clearInterval(pixelState.playInterval);
+pixelState.isPlaying = false;
+btn.textContent = "Play";
+} else {
+pixelState.isPlaying = true;
+btn.textContent = "Stop";
+pixelState.playInterval = setInterval(function() {
+pixelState.currentFrame = (pixelState.currentFrame + 1) % pixelState.frames.length;
+renderPixelCanvas();
+}, 1000 / pixelState.fps);
+}
+}
+function exportPixelPNG() {
+var c = document.createElement("canvas");
+c.width = pixelState.width;
+c.height = pixelState.height;
+var ctx = c.getContext("2d");
+var frame = pixelState.frames[pixelState.currentFrame];
+for (var y = 0; y < pixelState.height; y++) {
+for (var x = 0; x < pixelState.width; x++) {
+var col = frame[y][x];
+if (col !== "#00000000") {
+ctx.fillStyle = col;
+ctx.fillRect(x, y, 1, 1);
+}
+}
+}
+var url = c.toDataURL("image/png");
+var a = document.createElement("a");
+a.href = url;
+a.download = "pixel_art.png";
+a.click();
+showToast("Exported PNG");
+}
+function exportPixelSpritesheet() {
+var c = document.createElement("canvas");
+c.width = pixelState.width * pixelState.frames.length;
+c.height = pixelState.height;
+var ctx = c.getContext("2d");
+pixelState.frames.forEach(function(frame, idx) {
+for (var y = 0; y < pixelState.height; y++) {
+for (var x = 0; x < pixelState.width; x++) {
+var col = frame[y][x];
+if (col !== "#00000000") {
+ctx.fillStyle = col;
+ctx.fillRect(x + (idx * pixelState.width), y, 1, 1);
+}
+}
+}
+});
+var url = c.toDataURL("image/png");
+var a = document.createElement("a");
+a.href = url;
+a.download = "spritesheet.png";
+a.click();
+showToast("Exported Spritesheet");
+}
+var musicState = {
+audioCtx: null,
+analyser: null,
+isPlaying: false,
+timerId: null,
+tempo: 120,
+currentStep: 0,
+waveform: "sine",
+attack: 0.05,
+decay: 0.1,
+sustain: 0.5,
+release: 0.2,
+melodySteps: new Array(16).fill(-1),
+drumSteps: {
+kick: new Array(16).fill(false),
+snare: new Array(16).fill(false),
+hat: new Array(16).fill(false),
+clap: new Array(16).fill(false)
+}
+};
+var noteFreqs = {
+"C4": 261.63, "C#4": 277.18, "D4": 293.66, "D#4": 311.13,
+"E4": 329.63, "F4": 349.23, "F#4": 369.99, "G4": 392.00,
+"G#4": 415.30, "A4": 440.00, "A#4": 466.16, "B4": 493.88,
+"C5": 523.25
+};
+function initMusicStudio() {
+var container = document.getElementById("music");
+container.innerHTML = "";
+if (!musicState.audioCtx) {
+var AudioContext = window.AudioContext || window.webkitAudioContext;
+musicState.audioCtx = new AudioContext();
+musicState.analyser = musicState.audioCtx.createAnalyser();
+musicState.analyser.fftSize = 2048;
+}
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var topRow = document.createElement("div");
+topRow.className = "flex-row";
+var nameInput = document.createElement("input");
+nameInput.type = "text";
+nameInput.id = "music-name";
+nameInput.value = "my_tune";
+var saveBtn = document.createElement("button");
+saveBtn.textContent = "Save Pattern";
+saveBtn.onclick = function() {
+dbSave("music", nameInput.value || "unnamed", {
+tempo: musicState.tempo,
+waveform: musicState.waveform,
+melodySteps: musicState.melodySteps,
+drumSteps: musicState.drumSteps
+});
+};
+var loadBtn = document.createElement("button");
+loadBtn.textContent = "Load Pattern";
+loadBtn.onclick = function() {
+var list = dbList("music");
+if (list.length === 0) {
+showToast("No saved music");
+return;
+}
+var sel = document.createElement("select");
+list.forEach(function(item) {
+var o = document.createElement("option");
+o.value = item;
+o.textContent = item;
+sel.appendChild(o);
+});
+showModal("Load Music", sel, function() {
+var proj = dbLoad("music", sel.value);
+if (proj) {
+musicState.tempo = proj.tempo;
+musicState.waveform = proj.waveform || "sine";
+musicState.melodySteps = proj.melodySteps;
+musicState.drumSteps = proj.drumSteps;
+nameInput.value = sel.value;
+renderMusicStudio();
+showToast("Loaded " + sel.value);
+}
+});
+};
+var playBtn = document.createElement("button");
+playBtn.textContent = "Play / Stop";
+playBtn.onclick = toggleMusicPlay;
+topRow.appendChild(nameInput);
+topRow.appendChild(saveBtn);
+topRow.appendChild(loadBtn);
+topRow.appendChild(playBtn);
+panel.appendChild(topRow);
+var synthRow = document.createElement("div");
+synthRow.className = "flex-row";
+["sine", "square", "sawtooth", "triangle"].forEach(function(wf) {
+var b = document.createElement("button");
+b.textContent = wf;
+b.onclick = function() {
+musicState.waveform = wf;
+};
+synthRow.appendChild(b);
+});
+panel.appendChild(synthRow);
+var pianoRow = document.createElement("div");
+pianoRow.className = "flex-row";
+Object.keys(noteFreqs).forEach(function(noteName) {
+var key = document.createElement("button");
+key.textContent = noteName;
+key.style.height = "60px";
+key.style.width = "35px";
+key.onclick = function() {
+playTone(noteFreqs[noteName], 0.3, musicState.waveform);
+};
+pianoRow.appendChild(key);
+});
+panel.appendChild(pianoRow);
+var drumPanel = document.createElement("div");
+drumPanel.className = "panel flex-col";
+var drumTitle = document.createElement("h3");
+drumTitle.textContent = "Drum Machine (16 Steps)";
+drumPanel.appendChild(drumTitle);
+["kick", "snare", "hat", "clap"].forEach(function(drumType) {
+var row = document.createElement("div");
+row.className = "flex-row";
+var label = document.createElement("span");
+label.textContent = drumType;
+label.style.width = "60px";
+row.appendChild(label);
+for (var i = 0; i < 16; i++) {
+var stepBtn = document.createElement("button");
+stepBtn.textContent = i + 1;
+stepBtn.style.width = "30px";
+stepBtn.style.height = "30px";
+if (musicState.drumSteps[drumType][i]) {
+stepBtn.style.background = "#ff007f";
+}
+(function(dt, idx, btn) {
+btn.onclick = function() {
+musicState.drumSteps[dt][idx] = !musicState.drumSteps[dt][idx];
+btn.style.background = musicState.drumSteps[dt][idx] ? "#ff007f" : "";
+};
+})(drumType, i, stepBtn);
+row.appendChild(stepBtn);
+}
+drumPanel.appendChild(row);
+});
+panel.appendChild(drumPanel);
+var canvasViz = document.createElement("canvas");
+canvasViz.id = "music-viz";
+canvasViz.width = 600;
+canvasViz.height = 100;
+panel.appendChild(canvasViz);
+container.appendChild(panel);
+startMusicVisualizer();
+}
+function renderMusicStudio() {
+initMusicStudio();
+}
+function playTone(freq, duration, type) {
+if (!musicState.audioCtx) {
+return;
+}
+if (musicState.audioCtx.state === "suspended") {
+musicState.audioCtx.resume();
+}
+var osc = musicState.audioCtx.createOscillator();
+var gain = musicState.audioCtx.createGain();
+osc.type = type || "sine";
+osc.frequency.setValueAtTime(freq, musicState.audioCtx.currentTime);
+gain.gain.setValueAtTime(0.1, musicState.audioCtx.currentTime);
+gain.gain.exponentialRampToValueAtTime(0.0001, musicState.audioCtx.currentTime + duration);
+osc.connect(gain);
+gain.connect(musicState.analyser);
+musicState.analyser.connect(musicState.audioCtx.destination);
+osc.start();
+osc.stop(musicState.audioCtx.currentTime + duration);
+}
+function playKick() {
+if (!musicState.audioCtx) {
+return;
+}
+var ctx = musicState.audioCtx;
+var osc = ctx.createOscillator();
+var gain = ctx.createGain();
+osc.frequency.setValueAtTime(150, ctx.currentTime);
+osc.frequency.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+gain.gain.setValueAtTime(0.3, ctx.currentTime);
+gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+osc.connect(gain);
+gain.connect(musicState.analyser);
+musicState.analyser.connect(ctx.destination);
+osc.start();
+osc.stop(ctx.currentTime + 0.5);
+}
+function playSnare() {
+if (!musicState.audioCtx) {
+return;
+}
+var ctx = musicState.audioCtx;
+var bufferSize = ctx.sampleRate * 0.2;
+var buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+var data = buffer.getChannelData(0);
+for (var i = 0; i < bufferSize; i++) {
+data[i] = Math.random() * 2 - 1;
+}
+var noise = ctx.createBufferSource();
+noise.buffer = buffer;
+var filter = ctx.createBiquadFilter();
+filter.type = "highpass";
+filter.frequency.value = 1000;
+var gain = ctx.createGain();
+gain.gain.setValueAtTime(0.2, ctx.currentTime);
+gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+noise.connect(filter);
+filter.connect(gain);
+gain.connect(musicState.analyser);
+musicState.analyser.connect(ctx.destination);
+noise.start();
+}
+function playHat() {
+if (!musicState.audioCtx) {
+return;
+}
+var ctx = musicState.audioCtx;
+var bufferSize = ctx.sampleRate * 0.05;
+var buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+var data = buffer.getChannelData(0);
+for (var i = 0; i < bufferSize; i++) {
+data[i] = Math.random() * 2 - 1;
+}
+var noise = ctx.createBufferSource();
+noise.buffer = buffer;
+var filter = ctx.createBiquadFilter();
+filter.type = "highpass";
+filter.frequency.value = 5000;
+var gain = ctx.createGain();
+gain.gain.setValueAtTime(0.1, ctx.currentTime);
+gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.05);
+noise.connect(filter);
+filter.connect(gain);
+gain.connect(musicState.analyser);
+musicState.analyser.connect(ctx.destination);
+noise.start();
+}
+function playClap() {
+playSnare();
+}
+function toggleMusicPlay() {
+if (musicState.isPlaying) {
+clearInterval(musicState.timerId);
+musicState.isPlaying = false;
+} else {
+if (musicState.audioCtx && musicState.audioCtx.state === "suspended") {
+musicState.audioCtx.resume();
+}
+musicState.isPlaying = true;
+musicState.currentStep = 0;
+var intervalMs = (60 / musicState.tempo) * 250;
+musicState.timerId = setInterval(function() {
+if (musicState.drumSteps.kick[musicState.currentStep]) {
+playKick();
+}
+if (musicState.drumSteps.snare[musicState.currentStep]) {
+playSnare();
+}
+if (musicState.drumSteps.hat[musicState.currentStep]) {
+playHat();
+}
+if (musicState.drumSteps.clap[musicState.currentStep]) {
+playClap();
+}
+musicState.currentStep = (musicState.currentStep + 1) % 16;
+}, intervalMs);
+}
+}
+function startMusicVisualizer() {
+var canvas = document.getElementById("music-viz");
+if (!canvas) {
+return;
+}
+var ctx = canvas.getContext("2d");
+var bufferLength = musicState.analyser.frequencyBinCount;
+var dataArray = new Uint8Array(bufferLength);
+function draw() {
+requestAnimationFrame(draw);
+musicState.analyser.getByteTimeDomainData(dataArray);
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.lineWidth = 2;
+ctx.strokeStyle = "#ff007f";
+ctx.beginPath();
+var sliceWidth = canvas.width * 1.0 / bufferLength;
+var x = 0;
+for (var i = 0; i < bufferLength; i++) {
+var v = dataArray[i] / 128.0;
+var y = v * canvas.height / 2;
+if (i === 0) {
+ctx.moveTo(x, y);
+} else {
+ctx.lineTo(x, y);
+}
+x += sliceWidth;
+}
+ctx.lineTo(canvas.width, canvas.height / 2);
+ctx.stroke();
+}
+draw();
+}
+var pocketExamples = [
+{
+name: "Hello World",
+code: "print(\"Hello Pocket!\");\nx = 10 + 5;\nprint(x);"
+},
+{
+name: "Drawing Shapes",
+code: "color(\"#ff007f\");\ncircle(150, 150, 50);\ncolor(\"#29adff\");\nrect(50, 50, 80, 80);"
+},
+{
+name: "Loops",
+code: "i = 0;\nwhile (i < 10) {\n  print(i);\n  i = i + 1;\n}"
+},
+{
+name: "Conditions",
+code: "val = 42;\nif (val > 40) {\n  print(\"Big value!\");\n} else {\n  print(\"Small value!\");\n}"
+},
+{
+name: "Functions",
+code: "func add(a, b) {\n  return a + b;\n}\nres = add(20, 22);\nprint(res);"
+},
+{
+name: "Pattern Art",
+code: "x = 10;\nwhile (x < 290) {\n  color(\"#ffa300\");\n  line(x, 10, 150, 290);\n  x = x + 20;\n}"
+},
+{
+name: "Factorial",
+code: "func fact(n) {\n  if (n <= 1) {\n    return 1;\n  }\n  return n * fact(n - 1);\n}\nprint(fact(5));"
+},
+{
+name: "Random Rectangles",
+code: "i = 0;\nwhile (i < 20) {\n  color(\"#00e436\");\n  rect(i * 12, i * 8, 30, 30);\n  i = i + 1;\n}"
+}
+];
+function initTinyLang() {
+var container = document.getElementById("code");
+container.innerHTML = "";
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var topRow = document.createElement("div");
+topRow.className = "flex-row";
+var nameInput = document.createElement("input");
+nameInput.type = "text";
+nameInput.id = "code-name";
+nameInput.value = "my_script";
+var saveBtn = document.createElement("button");
+saveBtn.textContent = "Save Script";
+saveBtn.onclick = function() {
+dbSave("code", nameInput.value || "unnamed", {
+code: editorArea.value
+});
+};
+var loadBtn = document.createElement("button");
+loadBtn.textContent = "Load Script";
+loadBtn.onclick = function() {
+var list = dbList("code");
+if (list.length === 0) {
+showToast("No saved scripts");
+return;
+}
+var sel = document.createElement("select");
+list.forEach(function(item) {
+var o = document.createElement("option");
+o.value = item;
+o.textContent = item;
+sel.appendChild(o);
+});
+showModal("Load Script", sel, function() {
+var proj = dbLoad("code", sel.value);
+if (proj) {
+editorArea.value = proj.code;
+nameInput.value = sel.value;
+showToast("Loaded " + sel.value);
+}
+});
+};
+var exSelect = document.createElement("select");
+var optDefault = document.createElement("option");
+optDefault.textContent = "Load Example...";
+exSelect.appendChild(optDefault);
+pocketExamples.forEach(function(ex, idx) {
+var o = document.createElement("option");
+o.value = idx;
+o.textContent = ex.name;
+exSelect.appendChild(o);
+});
+exSelect.onchange = function(e) {
+var idx = parseInt(e.target.value, 10);
+if (!isNaN(idx) && pocketExamples[idx]) {
+editorArea.value = pocketExamples[idx].code;
+nameInput.value = pocketExamples[idx].name.toLowerCase().replace(/ /g, "_");
+}
+};
+topRow.appendChild(nameInput);
+topRow.appendChild(saveBtn);
+topRow.appendChild(loadBtn);
+topRow.appendChild(exSelect);
+panel.appendChild(topRow);
+var workspace = document.createElement("div");
+workspace.className = "flex-row";
+workspace.style.alignItems = "flex-start";
+var editorArea = document.createElement("textarea");
+editorArea.id = "pocket-editor";
+editorArea.rows = 20;
+editorArea.cols = 50;
+editorArea.value = pocketExamples[0].code;
+workspace.appendChild(editorArea);
+var rightPane = document.createElement("div");
+rightPane.className = "flex-col";
+var runBtn = document.createElement("button");
+runBtn.textContent = "Run Code";
+runBtn.onclick = function() {
+runPocketCode(editorArea.value);
+};
+rightPane.appendChild(runBtn);
+var canvas = document.createElement("canvas");
+canvas.id = "pocket-canvas";
+canvas.width = 300;
+canvas.height = 300;
+rightPane.appendChild(canvas);
+var consoleOut = document.createElement("textarea");
+consoleOut.id = "pocket-console";
+consoleOut.rows = 8;
+consoleOut.cols = 40;
+consoleOut.readOnly = true;
+rightPane.appendChild(consoleOut);
+workspace.appendChild(rightPane);
+panel.appendChild(workspace);
+container.appendChild(panel);
+}
+function logPocketConsole(msg) {
+var consoleOut = document.getElementById("pocket-console");
+if (consoleOut) {
+consoleOut.value += msg + "\n";
+consoleOut.scrollTop = consoleOut.scrollHeight;
+}
+}
+function clearPocketConsole() {
+var consoleOut = document.getElementById("pocket-console");
+if (consoleOut) {
+consoleOut.value = "";
+}
+}
+function runPocketCode(code) {
+clearPocketConsole();
+var canvas = document.getElementById("pocket-canvas");
+var ctx = canvas.getContext("2d");
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+try {
+var tokens = pocketTokenize(code);
+var parser = new PocketParser(tokens);
+var ast = parser.parse();
+var interpreter = new PocketInterpreter(ast, ctx);
+interpreter.interpret();
+} catch (err) {
+logPocketConsole("ERROR: " + err.message);
+}
+}
+function pocketTokenize(code) {
+var tokens = [];
+var i = 0;
+var line = 1;
+while (i < code.length) {
+var c = code[i];
+if (c === "\n") {
+line++;
+i++;
+continue;
+}
+if (c === " " || c === "\r" || c === "\t") {
+i++;
+continue;
+}
+if (c === "/" && code[i + 1] === "/") {
+while (i < code.length && code[i] !== "\n") {
+i++;
+}
+continue;
+}
+if (c === "\"" || c === "'") {
+var quote = c;
+var str = "";
+i++;
+while (i < code.length && code[i] !== quote) {
+str += code[i];
+i++;
+}
+i++;
+tokens.push({ type: "STRING", value: str, line: line });
+continue;
+}
+if (/[a-zA-Z_]/.test(c)) {
+var ident = "";
+while (i < code.length && /[a-zA-Z0-9_]/.test(code[i])) {
+ident += code[i];
+i++;
+}
+tokens.push({ type: "IDENT", value: ident, line: line });
+continue;
+}
+if (/[0-9]/.test(c)) {
+var num = "";
+while (i < code.length && /[0-9.]/.test(code[i])) {
+num += code[i];
+i++;
+}
+tokens.push({ type: "NUMBER", value: parseFloat(num), line: line });
+continue;
+}
+if ("==<=<>+-*/=(){},;".indexOf(c) !== -1) {
+var op = c;
+if ((c === "=" || c === "!" || c === "<" || c === ">") && code[i + 1] === "=") {
+op += "=";
+i++;
+}
+tokens.push({ type: "OP", value: op, line: line });
+i++;
+continue;
+}
+throw new Error("Unexpected character '" + c + "' at line " + line);
+}
+tokens.push({ type: "EOF", value: null, line: line });
+return tokens;
+}
+function PocketParser(tokens) {
+this.tokens = tokens;
+this.pos = 0;
+}
+PocketParser.prototype.peek = function() {
+return this.tokens[this.pos];
+};
+PocketParser.prototype.consume = function(type, value) {
+var t = this.peek();
+if (t.type !== type || (value !== undefined && t.value !== value)) {
+throw new Error("Expected " + (value || type) + " at line " + t.line);
+}
+this.pos++;
+return t;
+};
+PocketParser.prototype.parse = function() {
+var statements = [];
+while (this.peek().type !== "EOF") {
+statements.push(this.parseStatement());
+}
+return statements;
+};
+PocketParser.prototype.parseStatement = function() {
+var t = this.peek();
+if (t.type === "IDENT" && t.value === "print") {
+this.consume("IDENT", "print");
+this.consume("OP", "(");
+var expr = this.parseExpression();
+this.consume("OP", ")");
+this.consume("OP", ";");
+return { type: "Print", expr: expr };
+}
+if (t.type === "IDENT" && t.value === "if") {
+this.consume("IDENT", "if");
+this.consume("OP", "(");
+var cond = this.parseExpression();
+this.consume("OP", ")");
+this.consume("OP", "{");
+var thenBranch = [];
+while (this.peek().value !== "}") {
+thenBranch.push(this.parseStatement());
+}
+this.consume("OP", "}");
+var elseBranch = [];
+if (this.peek().type === "IDENT" && this.peek().value === "else") {
+this.consume("IDENT", "else");
+this.consume("OP", "{");
+while (this.peek().value !== "}") {
+elseBranch.push(this.parseStatement());
+}
+this.consume("OP", "}");
+}
+return { type: "If", cond: cond, then: thenBranch, else: elseBranch };
+}
+if (t.type === "IDENT" && t.value === "while") {
+this.consume("IDENT", "while");
+this.consume("OP", "(");
+var cond = this.parseExpression();
+this.consume("OP", ")");
+this.consume("OP", "{");
+var body = [];
+while (this.peek().value !== "}") {
+body.push(this.parseStatement());
+}
+this.consume("OP", "}");
+return { type: "While", cond: cond, body: body };
+}
+if (t.type === "IDENT" && t.value === "func") {
+this.consume("IDENT", "func");
+var name = this.consume("IDENT").value;
+this.consume("OP", "(");
+var params = [];
+if (this.peek().value !== ")") {
+params.push(this.consume("IDENT").value);
+while (this.peek().value === ",") {
+this.consume("OP", ",");
+params.push(this.consume("IDENT").value);
+}
+}
+this.consume("OP", ")");
+this.consume("OP", "{");
+var body = [];
+while (this.peek().value !== "}") {
+body.push(this.parseStatement());
+}
+this.consume("OP", "}");
+return { type: "Function", name: name, params: params, body: body };
+}
+if (t.type === "IDENT" && t.value === "return") {
+this.consume("IDENT", "return");
+var expr = this.parseExpression();
+this.consume("OP", ";");
+return { type: "Return", expr: expr };
+}
+if (t.type === "IDENT" && ["circle", "rect", "line", "color"].indexOf(t.value) !== -1) {
+var cmd = this.consume("IDENT").value;
+this.consume("OP", "(");
+var args = [];
+if (this.peek().value !== ")") {
+args.push(this.parseExpression());
+while (this.peek().value === ",") {
+this.consume("OP", ",");
+args.push(this.parseExpression());
+}
+}
+this.consume("OP", ")");
+this.consume("OP", ";");
+return { type: "DrawCmd", cmd: cmd, args: args };
+}
+if (t.type === "IDENT" && this.tokens[this.pos + 1] && this.tokens[this.pos + 1].value === "=") {
+var name = this.consume("IDENT").value;
+this.consume("OP", "=");
+var expr = this.parseExpression();
+this.consume("OP", ";");
+return { type: "Assign", name: name, expr: expr };
+}
+if (t.type === "IDENT" && this.tokens[this.pos + 1] && this.tokens[this.pos + 1].value === "(") {
+var name = this.consume("IDENT").value;
+this.consume("OP", "(");
+var args = [];
+if (this.peek().value !== ")") {
+args.push(this.parseExpression());
+while (this.peek().value === ",") {
+this.consume("OP", ",");
+args.push(this.parseExpression());
+}
+}
+this.consume("OP", ")");
+this.consume("OP", ";");
+return { type: "CallStmt", name: name, args: args };
+}
+throw new Error("Unexpected token " + t.value + " at line " + t.line);
+};
+PocketParser.prototype.parseExpression = function() {
+return this.parseAdditive();
+};
+PocketParser.prototype.parseAdditive = function() {
+var left = this.parseMultiplicative();
+while (this.peek().value === "+" || this.peek().value === "-") {
+var op = this.consume("OP").value;
+var right = this.parseMultiplicative();
+left = { type: "Binary", op: op, left: left, right: right };
+}
+return left;
+};
+PocketParser.prototype.parseMultiplicative = function() {
+var left = this.parsePrimary();
+while (this.peek().value === "*" || this.peek().value === "/" || this.peek().value === "==" || this.peek().value === "<" || this.peek().value === ">" || this.peek().value === "<=" || this.peek().value === ">=") {
+var op = this.consume("OP").value;
+var right = this.parsePrimary();
+left = { type: "Binary", op: op, left: left, right: right };
+}
+return left;
+};
+PocketParser.prototype.parsePrimary = function() {
+var t = this.peek();
+if (t.type === "NUMBER") {
+this.pos++;
+return { type: "Literal", value: t.value };
+}
+if (t.type === "STRING") {
+this.pos++;
+return { type: "Literal", value: t.value };
+}
+if (t.type === "IDENT") {
+var name = this.consume("IDENT").value;
+if (this.peek().value === "(") {
+this.consume("OP", "(");
+var args = [];
+if (this.peek().value !== ")") {
+args.push(this.parseExpression());
+while (this.peek().value === ",") {
+this.consume("OP", ",");
+args.push(this.parseExpression());
+}
+}
+this.consume("OP", ")");
+return { type: "Call", name: name, args: args };
+}
+return { type: "Variable", name: name };
+}
+if (t.value === "(") {
+this.consume("OP", "(");
+var expr = this.parseExpression();
+this.consume("OP", ")");
+return expr;
+}
+throw new Error("Unexpected token in expression " + t.value + " at line " + t.line);
+};
+function PocketEnvironment(parent) {
+this.values = {};
+this.parent = parent;
+}
+PocketEnvironment.prototype.get = function(name) {
+if (this.values.hasOwnProperty(name)) {
+return this.values[name];
+}
+if (this.parent) {
+return this.parent.get(name);
+}
+throw new Error("Undefined variable '" + name + "'");
+};
+PocketEnvironment.prototype.set = function(name, val) {
+this.values[name] = val;
+};
+function PocketInterpreter(ast, canvasCtx) {
+this.ast = ast;
+this.ctx = canvasCtx;
+this.globalEnv = new PocketEnvironment(null);
+this.currentColor = "#ffffff";
+}
+PocketInterpreter.prototype.interpret = function() {
+for (var i = 0; i < this.ast.length; i++) {
+var res = this.exec(this.ast[i], this.globalEnv);
+if (res && res.type === "Return") {
+return res.value;
+}
+}
+};
+PocketInterpreter.prototype.exec = function(node, env) {
+if (node.type === "Print") {
+var val = this.eval(node.expr, env);
+logPocketConsole(String(val));
+} else if (node.type === "Assign") {
+var val = this.eval(node.expr, env);
+env.set(node.name, val);
+} else if (node.type === "If") {
+var cond = this.eval(node.cond, env);
+if (cond) {
+for (var i = 0; i < node.then.length; i++) {
+var res = this.exec(node.then[i], env);
+if (res) return res;
+}
+} else {
+for (var j = 0; j < node.else.length; j++) {
+var res = this.exec(node.else[j], env);
+if (res) return res;
+}
+}
+} else if (node.type === "While") {
+while (this.eval(node.cond, env)) {
+for (var i = 0; i < node.body.length; i++) {
+var res = this.exec(node.body[i], env);
+if (res) return res;
+}
+}
+} else if (node.type === "Function") {
+env.set(node.name, { type: "Func", params: node.params, body: node.body });
+} else if (node.type === "Return") {
+return { type: "Return", value: this.eval(node.expr, env) };
+} else if (node.type === "CallStmt") {
+this.evalCall(node.name, node.args, env);
+} else if (node.type === "DrawCmd") {
+var evaluatedArgs = node.args.map(function(arg) {
+return this.eval(arg, env);
+}, this);
+this.execDraw(node.cmd, evaluatedArgs);
+}
+};
+PocketInterpreter.prototype.eval = function(node, env) {
+if (node.type === "Literal") {
+return node.value;
+}
+if (node.type === "Variable") {
+return env.get(node.name);
+}
+if (node.type === "Binary") {
+var left = this.eval(node.left, env);
+var right = this.eval(node.right, env);
+if (node.op === "+") return left + right;
+if (node.op === "-") return left - right;
+if (node.op === "*") return left * right;
+if (node.op === "/") return left / right;
+if (node.op === "==") return left === right;
+if (node.op === "<") return left < right;
+if (node.op === ">") return left > right;
+if (node.op === "<=") return left <= right;
+if (node.op === ">=") return left >= right;
+}
+if (node.type === "Call") {
+return this.evalCall(node.name, node.args, env);
+}
+};
+PocketInterpreter.prototype.evalCall = function(name, args, env) {
+var fn = env.get(name);
+if (!fn || fn.type !== "Func") {
+throw new Error("'" + name + "' is not a function");
+}
+var localEnv = new PocketEnvironment(env);
+for (var i = 0; i < fn.params.length; i++) {
+localEnv.set(fn.params[i], this.eval(args[i], env));
+}
+for (var j = 0; j < fn.body.length; j++) {
+var res = this.exec(fn.body[j], localEnv);
+if (res && res.type === "Return") {
+return res.value;
+}
+}
+return null;
+};
+PocketInterpreter.prototype.execDraw = function(cmd, args) {
+if (cmd === "color") {
+this.currentColor = args[0];
+} else if (cmd === "circle") {
+this.ctx.fillStyle = this.currentColor;
+this.ctx.beginPath();
+this.ctx.arc(args[0], args[1], args[2], 0, Math.PI * 2);
+this.ctx.fill();
+} else if (cmd === "rect") {
+this.ctx.fillStyle = this.currentColor;
+this.ctx.fillRect(args[0], args[1], args[2], args[3]);
+} else if (cmd === "line") {
+this.ctx.strokeStyle = this.currentColor;
+this.ctx.lineWidth = 2;
+this.ctx.beginPath();
+this.ctx.moveTo(args[0], args[1]);
+this.ctx.lineTo(args[2], args[3]);
+this.ctx.stroke();
+}
+};
+var arcadeState = {
+activeGame: null,
+running: false,
+timer: null
+};
+function initArcade() {
+var container = document.getElementById("arcade");
+container.innerHTML = "";
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var menuRow = document.createElement("div");
+menuRow.className = "flex-row";
+var snakeBtn = document.createElement("button");
+snakeBtn.textContent = "Play Snake";
+snakeBtn.onclick = function() {
+startSnakeGame();
+};
+var breakoutBtn = document.createElement("button");
+breakoutBtn.textContent = "Play Breakout";
+breakoutBtn.onclick = function() {
+startBreakoutGame();
+};
+menuRow.appendChild(snakeBtn);
+menuRow.appendChild(breakoutBtn);
+panel.appendChild(menuRow);
+var canvasWrap = document.createElement("div");
+var canvas = document.createElement("canvas");
+canvas.id = "arcade-canvas";
+canvas.width = 400;
+canvas.height = 400;
+canvasWrap.appendChild(canvas);
+panel.appendChild(canvasWrap);
+container.appendChild(panel);
+}
+function startSnakeGame() {
+if (arcadeState.timer) {
+clearInterval(arcadeState.timer);
+}
+arcadeState.activeGame = "snake";
+var canvas = document.getElementById("arcade-canvas");
+var ctx = canvas.getContext("2d");
+var gridSize = 20;
+var tileCount = 20;
+var snake = [{ x: 10, y: 10 }];
+var dx = 1;
+var dy = 0;
+var food = { x: 5, y: 5 };
+var score = 0;
+var hiScore = parseInt(localStorage.getItem("snake_hiscore") || "0", 10);
+window.onkeydown = function(e) {
+if (e.key === "ArrowUp" && dy === 0) { dx = 0; dy = -1; }
+if (e.key === "ArrowDown" && dy === 0) { dx = 0; dy = 1; }
+if (e.key === "ArrowLeft" && dx === 0) { dx = -1; dy = 0; }
+if (e.key === "ArrowRight" && dx === 0) { dx = 1; dy = 0; }
+};
+arcadeState.timer = setInterval(function() {
+var head = { x: snake[0].x + dx, y: snake[0].y + dy };
+if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+gameOver(score, "snake");
+return;
+}
+for (var i = 0; i < snake.length; i++) {
+if (snake[i].x === head.x && snake[i].y === head.y) {
+gameOver(score, "snake");
+return;
+}
+}
+snake.unshift(head);
+if (head.x === food.x && head.y === food.y) {
+score += 10;
+if (score > hiScore) {
+hiScore = score;
+localStorage.setItem("snake_hiscore", hiScore);
+}
+food = { x: Math.floor(Math.random() * tileCount), y: Math.floor(Math.random() * tileCount) };
+} else {
+snake.pop();
+}
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.fillStyle = "#ff007f";
+ctx.fillRect(food.x * gridSize, food.y * gridSize, gridSize - 2, gridSize - 2);
+ctx.fillStyle = "#00e436";
+snake.forEach(function(part) {
+ctx.fillRect(part.x * gridSize, part.y * gridSize, gridSize - 2, gridSize - 2);
+});
+ctx.fillStyle = "#fff";
+ctx.font = "14px monospace";
+ctx.fillText("Score: " + score + " Hi-Score: " + hiScore, 10, 20);
+}, 100);
+}
+function startBreakoutGame() {
+if (arcadeState.timer) {
+clearInterval(arcadeState.timer);
+}
+arcadeState.activeGame = "breakout";
+var canvas = document.getElementById("arcade-canvas");
+var ctx = canvas.getContext("2d");
+var paddle = { x: 150, y: 370, w: 100, h: 10, dx: 0 };
+var ball = { x: 200, y: 200, r: 6, dx: 3, dy: -3 };
+var bricks = [];
+for (var r = 0; r < 4; r++) {
+for (var c = 0; c < 8; c++) {
+bricks.push({ x: c * 48 + 12, y: r * 20 + 40, w: 42, h: 14, active: true });
+}
+}
+var score = 0;
+var hiScore = parseInt(localStorage.getItem("breakout_hiscore") || "0", 10);
+window.onkeydown = function(e) {
+if (e.key === "ArrowLeft") { paddle.dx = -6; }
+if (e.key === "ArrowRight") { paddle.dx = 6; }
+};
+window.onkeyup = function(e) {
+if (e.key === "ArrowLeft" || e.key === "ArrowRight") { paddle.dx = 0; }
+};
+arcadeState.timer = setInterval(function() {
+paddle.x += paddle.dx;
+if (paddle.x < 0) paddle.x = 0;
+if (paddle.x > canvas.width - paddle.w) paddle.x = canvas.width - paddle.w;
+ball.x += ball.dx;
+ball.y += ball.dy;
+if (ball.x < ball.r || ball.x > canvas.width - ball.r) ball.dx = -ball.dx;
+if (ball.y < ball.r) ball.dy = -ball.dy;
+if (ball.y > canvas.height - ball.r) {
+gameOver(score, "breakout");
+return;
+}
+if (ball.y + ball.r >= paddle.y && ball.x >= paddle.x && ball.x <= paddle.x + paddle.w) {
+ball.dy = -ball.dy;
+}
+bricks.forEach(function(b) {
+if (b.active && ball.x >= b.x && ball.x <= b.x + b.w && ball.y >= b.y && ball.y <= b.y + b.h) {
+b.active = false;
+ball.dy = -ball.dy;
+score += 20;
+if (score > hiScore) {
+hiScore = score;
+localStorage.setItem("breakout_hiscore", hiScore);
+}
+}
+});
+ctx.fillStyle = "#000";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.fillStyle = "#29adff";
+ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+ctx.fillStyle = "#ffa300";
+ctx.beginPath();
+ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+ctx.fill();
+bricks.forEach(function(b) {
+if (b.active) {
+ctx.fillStyle = "#ff007f";
+ctx.fillRect(b.x, b.y, b.w, b.h);
+}
+});
+ctx.fillStyle = "#fff";
+ctx.font = "14px monospace";
+ctx.fillText("Score: " + score + " Hi-Score: " + hiScore, 10, 20);
+}, 1000 / 60);
+}
+function gameOver(score, gameName) {
+clearInterval(arcadeState.timer);
+var canvas = document.getElementById("arcade-canvas");
+var ctx = canvas.getContext("2d");
+ctx.fillStyle = "rgba(0,0,0,0.8)";
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.fillStyle = "#ff007f";
+ctx.font = "24px monospace";
+ctx.fillText("GAME OVER", 130, 180);
+ctx.fillStyle = "#fff";
+ctx.font = "16px monospace";
+ctx.fillText("Final Score: " + score, 140, 220);
+showToast(gameName + " Game Over! Score: " + score);
+}
+function initGallery() {
+var container = document.getElementById("gallery");
+container.innerHTML = "";
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var title = document.createElement("h2");
+title.textContent = "Project Gallery";
+panel.appendChild(title);
+var grid = document.createElement("div");
+grid.className = "grid-container";
+var all = dbLoadAll();
+var hasProjects = false;
+Object.keys(all).forEach(function(modName) {
+Object.keys(all[modName]).forEach(function(projName) {
+hasProjects = true;
+var card = document.createElement("div");
+card.className = "card";
+var t = document.createElement("h4");
+t.textContent = "[" + modName.toUpperCase() + "] " + projName;
+card.appendChild(t);
+var dateInfo = document.createElement("span");
+var d = new Date(all[modName][projName].updatedAt);
+dateInfo.textContent = "Saved: " + d.toLocaleDateString();
+card.appendChild(dateInfo);
+var btnRow = document.createElement("div");
+btnRow.className = "flex-row";
+var delBtn = document.createElement("button");
+delBtn.textContent = "Delete";
+delBtn.onclick = function() {
+showConfirm("Delete Project", "Delete " + projName + "?", function() {
+dbDelete(modName, projName);
+initGallery();
+});
+};
+btnRow.appendChild(delBtn);
+card.appendChild(btnRow);
+grid.appendChild(card);
+});
+});
+if (!hasProjects) {
+var emptyMsg = document.createElement("p");
+emptyMsg.textContent = "No projects found in storage.";
+panel.appendChild(emptyMsg);
+} else {
+panel.appendChild(grid);
+}
+container.appendChild(panel);
+}
+var dailyTips = [
+"Use the Pocket language to draw complex shapes with loops!",
+"In Pixel Art, the onion skin shows the previous frame.",
+"You can export your pixel creations directly as PNG files.",
+"Try combining drum patterns with piano notes in the Music Studio.",
+"Press Arrow keys to play Snake and Breakout in Arcade.",
+"Export your complete JSON backup periodically to keep your data safe."
+];
+function initHome() {
+var container = document.getElementById("home");
+container.innerHTML = "";
+var panel = document.createElement("div");
+panel.className = "panel flex-col";
+var welcome = document.createElement("h2");
+welcome.textContent = "Welcome to Pocket Studio";
+panel.appendChild(welcome);
+var desc = document.createElement("p");
+desc.textContent = "Your all-in-one offline creative suite for pixel art, music, coding, and arcade games.";
+panel.appendChild(desc);
+var tipPanel = document.createElement("div");
+tipPanel.className = "panel flex-col";
+var tipTitle = document.createElement("h3");
+tipTitle.textContent = "Daily Tip";
+tipPanel.appendChild(tipTitle);
+var tipText = document.createElement("p");
+var randomTip = dailyTips[Math.floor(Math.random() * dailyTips.length)];
+tipText.textContent = randomTip;
+tipPanel.appendChild(tipText);
+panel.appendChild(tipPanel);
+var statsPanel = document.createElement("div");
+statsPanel.className = "panel flex-col";
+var statsTitle = document.createElement("h3");
+statsTitle.textContent = "Storage Statistics";
+statsPanel.appendChild(statsTitle);
+var all = dbLoadAll();
+var count = 0;
+Object.keys(all).forEach(function(m) {
+count += Object.keys(all[m]).length;
+});
+var statsText = document.createElement("p");
+statsText.textContent = "Total Saved Projects: " + count;
+statsPanel.appendChild(statsText);
+var backupRow = document.createElement("div");
+backupRow.className = "flex-row";
+var exportBtn = document.createElement("button");
+exportBtn.textContent = "Export Backup JSON";
+exportBtn.onclick = dbExport;
+var importInput = document.createElement("input");
+importInput.type = "file";
+importInput.accept = ".json";
+importInput.onchange = function(e) {
+var file = e.target.files[0];
+if (file) {
+var reader = new FileReader();
+reader.onload = function(evt) {
+dbImport(evt.target.result);
+};
+reader.readAsText(file);
+}
+};
+var resetBtn = document.createElement("button");
+resetBtn.textContent = "Factory Reset";
+resetBtn.onclick = function() {
+showConfirm("Reset Studio", "Are you sure you want to delete all projects?", function() {
+dbReset();
+});
+};
+backupRow.appendChild(exportBtn);
+backupRow.appendChild(importInput);
+backupRow.appendChild(resetBtn);
+statsPanel.appendChild(backupRow);
+panel.appendChild(statsPanel);
+container.appendChild(panel);
+}
+function setupRouter() {
+var nav = document.getElementById("main-nav");
+var buttons = nav.getElementsByClassName("tab-btn");
+for (var i = 0; i < buttons.length; i++) {
+buttons[i].onclick = function(e) {
+var target = e.target.getAttribute("data-target");
+switchTab(target);
+};
+}
+var lastTab = localStorage.getItem("pocket_last_tab") || "home";
+switchTab(lastTab);
+}
+function switchTab(tabName) {
+var buttons = document.getElementById("main-nav").getElementsByClassName("tab-btn");
+for (var i = 0; i < buttons.length; i++) {
+if (buttons[i].getAttribute("data-target") === tabName) {
+buttons[i].classList.add("active");
+} else {
+buttons[i].classList.remove("active");
+}
+}
+var modules = document.getElementsByClassName("module");
+for (var j = 0; j < modules.length; j++) {
+if (modules[j].id === tabName) {
+modules[j].classList.add("active");
+} else {
+modules[j].classList.remove("active");
+}
+}
+localStorage.setItem("pocket_last_tab", tabName);
+if (tabName === "home") initHome();
+if (tabName === "pixel") initPixelEditor();
+if (tabName === "music") initMusicStudio();
+if (tabName === "code") initTinyLang();
+if (tabName === "arcade") initArcade();
+if (tabName === "gallery") initGallery();
+}
+function seedExampleProjects() {
+var all = dbLoadAll();
+if (Object.keys(all).length === 0) {
+dbSave("pixel", "starter_heart", {
+width: 16,
+height: 16,
+frames: [createEmptyFrame(16, 16)],
+palette: pixelState.palette
+});
+dbSave("code", "starter_hello", {
+code: pocketExamples[0].code
+});
+}
+}
+function initApp() {
+seedExampleProjects();
+setupRouter();
+}
+window.onload = function() {
+initApp();
+};
+</script>
+</body>
+</html>
